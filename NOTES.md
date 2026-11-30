@@ -130,3 +130,77 @@ Flags added after the join (rows kept): `pre_release_view` 27, `runtime_missing`
 3. What are the correct release dates for TT-0163 (catalog: 2026-10-09),
    TT-0195 (2026-10-30) and TT-0258 (2026-10-30)?
 4. Is country the member's home country or where the viewing happened?
+
+## 7. Training
+
+Re-run with `python train_two_tower.py` (needs `pip install -r requirements.txt`).
+Output of the committed run: `results/run_output.txt`. Rerunning gives identical
+CSVs (checked twice).
+
+### Setup
+
+- **Label:** every view in `train.csv` is a positive. Repeat views of the same
+  title count again. `completed` is not used, not even as a feature.
+- **Splits:** inner-train = 17 Aug to 2 Nov (4,091 views), validation = 3 to 9 Nov
+  (370 views). `holdout.csv` is only read after the final model is trained. Before
+  it is scored, an assert checks that none of its 359 event_ids is in inner-train,
+  validation or train (0 overlap).
+- **User tower:** member_id embedding (32) + profile_type and country embeddings
+  (8 each), then MLP 48 → 64 → 32.
+- **Item tower:** title_id embedding (32) + title_type, primary_genre,
+  secondary_genre (blank → "none") and maturity_rating embeddings (8 each), then
+  MLP 64 → 64 → 32.
+- **Score:** dot product of the two 32-d outputs, L2-normalised and divided by a
+  temperature of 0.1.
+- **Loss: softmax over in-batch negatives.** Each view's title is the positive,
+  and the other titles in the batch of 256 are the negatives. If the same title
+  appears twice in a batch, that copy is masked so it isn't counted as a negative.
+- Adam, lr 5e-3, weight decay 1e-5, dropout 0.1, seed 42, deterministic torch ops.
+- **profile_type and country are not stable per member:** 589 of 599 members
+  have more than one country in train, and 164 have more than one profile_type.
+  The user tower uses each member's most frequent value in the training window
+  (ties: alphabetical). See open question 4.
+- Vocabularies and member features are fitted on that phase's training data only.
+  Members not seen in it get an "unknown" index.
+
+### Best epoch and why it stopped
+
+Validation Recall@10 peaked at **epoch 9 (0.392, NDCG@10 0.177)**. Epochs 10, 11
+and 12 didn't beat it (0.372, 0.391, 0.378), so training **stopped early after
+epoch 12** (patience 3, limit 20). NDCG@10 was still rising slightly at epoch 11,
+but the stopping rule uses Recall@10 only. For context, popular top 10 built from
+inner-train scored 0.184 Recall@10 on validation. The final model was retrained
+from scratch on all of `train.csv` for 9 epochs.
+
+### Final result: holdout week, 10 to 16 Nov 2026
+
+Both recommenders follow the same rules. Each gives 10 titles per member and
+leaves out titles that member watched in `train.csv`. They are scored only on
+holdout titles the member hadn't watched before. 281 members had holdout views
+(359 views). **215 members and 254 views were scored** (251 distinct
+member-title pairs). The other 66 members only rewatched titles.
+
+| Recommender | Recall@10 | NDCG@10 | HitRate@10 |
+|---|---|---|---|
+| Two-tower | **0.366** | **0.178** | **0.405** |
+| Popular top 10 (distinct members, train.csv) | 0.230 | 0.137 | 0.260 |
+
+**The two-tower model beats popular top 10 on the holdout week (Recall@10 0.366
+vs 0.230), but with only 215 members scored the gap is noisy.** A paired
+bootstrap over members gives +0.136 Recall@10, 95% CI 0.042 to 0.230. The model
+did better for 77 members, worse for 46, and tied for 92.
+
+### Weights & Biases
+
+W&B accounts are disabled, so the run was logged **offline**
+(`wandb.init(project="zero-netflix-two-tower", mode="offline")`). The config holds
+every setting. Logged: per-epoch train loss, validation Recall@10 and NDCG@10,
+retrain loss, and final holdout metrics for the model and the baseline. The run
+is in `wandb/` (gitignored). Upload it later with:
+
+```
+wandb sync wandb/offline-run-*
+```
+
+Model weights are saved to `models/two_tower.pt` (gitignored). Results are in
+`results/epoch_metrics.csv` and `results/final_comparison.csv`.
