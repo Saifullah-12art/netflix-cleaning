@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+wandb/
+models/
+*.pt
+*.pth
