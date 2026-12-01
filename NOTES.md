@@ -15,6 +15,8 @@ python clean_events.py "data/raw/Netflix viewing events export, 17 Aug to 16 Nov
 
 To reproduce: run clean_events.py, then train_two_tower.py, then load_model.py.
 
+2.2–2.4 are quoted word for word from the session.
+
 ### 2.1 Cleaning prompt
 
 ```
@@ -78,8 +80,6 @@ Then show me the cleaning log and five example event_ids per rule.
 ```
 
 ### 2.2 Training prompt
-
-Quoted word for word from the session.
 
 ```
 Train the taste model: a two-tower recommender in PyTorch.
