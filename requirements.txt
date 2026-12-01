@@ -4,3 +4,4 @@ torch>=2.5
 wandb>=0.19
 tensorboard>=2.18
 matplotlib>=3.9
+python-dotenv>=1.0
