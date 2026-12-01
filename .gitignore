@@ -4,4 +4,3 @@ wandb/
 models/
 *.pt
 *.pth
-runs/
