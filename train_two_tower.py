@@ -26,6 +26,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import wandb
+from torch.utils.tensorboard import SummaryWriter
 
 ROOT = Path(__file__).resolve().parent
 TRAIN_CSV = ROOT / "data" / "clean" / "train.csv"
@@ -255,7 +256,7 @@ def popular_recs(ranking: list, members, seen: dict, k: int) -> dict:
 
 
 # --------------------------------------------------------------------------- phases
-def fit(train_df, cfg, epochs, val=None, log_prefix="", run=None):
+def fit(train_df, cfg, epochs, val=None, log_prefix="", run=None, tb=None):
     """Train a fresh model. If `val` is given, score it every epoch and early-stop."""
     set_seed(cfg["seed"])
     fs = FeatureSpace(train_df, train_df)
@@ -273,7 +274,8 @@ def fit(train_df, cfg, epochs, val=None, log_prefix="", run=None):
         if val is not None:
             relevant, seen = val
             m = metrics_at_k(model_recs(model, fs, list(relevant), seen, cfg["k"]), relevant, cfg["k"])
-            row.update({"val_recall@10": m["recall@10"], "val_ndcg@10": m["ndcg@10"]})
+            row.update({"val_recall@10": m["recall@10"], "val_ndcg@10": m["ndcg@10"],
+                        "val_hitrate@10": m["hitrate@10"]})
             if m["recall@10"] > best["recall@10"]:
                 best, since_best = {"epoch": epoch, **m}, 0
             else:
@@ -281,6 +283,11 @@ def fit(train_df, cfg, epochs, val=None, log_prefix="", run=None):
         rows.append(row)
         if run is not None:
             run.log({f"{log_prefix}/{k_}": v for k_, v in row.items() if k_ not in ("phase",)})
+        if tb is not None:  # TensorBoard: one scalar per metric, x-axis = epoch
+            for k_, v in row.items():
+                if k_ not in ("phase", "epoch"):
+                    tb.add_scalar(f"{log_prefix}/{k_}", v, epoch)
+            tb.flush()
         msg = f"[{log_prefix}] epoch {epoch:2d}  loss {loss:.4f}"
         if val is not None:
             msg += f"  val R@10 {row['val_recall@10']:.4f}  NDCG@10 {row['val_ndcg@10']:.4f}"
@@ -309,12 +316,15 @@ def main():
           f"validation {len(val)} ({val.event_datetime.min()}..{val.event_datetime.max()})")
 
     run = wandb.init(project="zero-netflix-two-tower", mode="offline", config=cfg, dir=str(ROOT))
+    # TensorBoard alongside W&B; one sub-folder per run, named after the W&B run id.
+    tb = SummaryWriter(log_dir=str(ROOT / "runs" / f"two_tower_{run.id}"))
+    tb.add_text("config", "\n".join(f"- {k_}: {v}" for k_, v in cfg.items()))
 
     # ---- phase 1: inner-train + validation, early stopping ---------------------
     val_relevant, val_seen, val_stats = build_eval_set(inner, val)
     print(f"validation: {val_stats}")
     _, _, epoch_rows, best = fit(inner, cfg, cfg["max_epochs"], val=(val_relevant, val_seen),
-                                 log_prefix="select", run=run)
+                                 log_prefix="select", run=run, tb=tb)
     stopped_early = len(epoch_rows) < cfg["max_epochs"]
     print(f"best epoch {best['epoch']}  val R@10 {best['recall@10']:.4f}  NDCG@10 {best['ndcg@10']:.4f}")
 
@@ -324,7 +334,7 @@ def main():
 
     # ---- phase 2: retrain on ALL of train.csv for best_epoch epochs ------------
     final_model, final_fs, retrain_rows, _ = fit(train, cfg, best["epoch"], val=None,
-                                                 log_prefix="retrain", run=run)
+                                                 log_prefix="retrain", run=run, tb=tb)
     torch.save(final_model.state_dict(), MODELS_DIR / "two_tower.pt")
 
     # ---- leakage guard, then read holdout ONCE ---------------------------------
@@ -363,6 +373,7 @@ def main():
         **{f"holdout/{k_}": v for k_, v in ho_stats.items()},
     })
     run.finish()
+    tb.close()
 
     print("\nHOLDOUT (10-16 Nov 2026)")
     print(f"scored: {ho_stats}")
