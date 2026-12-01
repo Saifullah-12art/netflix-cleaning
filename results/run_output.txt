@@ -21,6 +21,8 @@ validation: {'members_with_views': 271, 'views_total': 370, 'members_scored': 21
 [select] epoch 18  loss 3.0121  val R@10 0.4224  NDCG@10 0.1999
 [select] epoch 19  loss 2.9775  val R@10 0.4071  NDCG@10 0.2038
 [select] epoch 20  loss 2.9361  val R@10 0.3786  NDCG@10 0.1877
+[select] epoch 21  loss 2.9138  val R@10 0.4063  NDCG@10 0.1979
+[select] early stop: no val Recall@10 gain for 3 epochs
 best epoch 18  val R@10 0.4224  NDCG@10 0.1999
 popular top 10 on validation (built from inner-train): {'recall@10': 0.18433179723502305, 'ndcg@10': 0.11865391355679283, 'hitrate@10': 0.22119815668202766}
 [retrain] epoch  1  loss 5.6305
@@ -42,7 +44,7 @@ popular top 10 on validation (built from inner-train): {'recall@10': 0.184331797
 [retrain] epoch 17  loss 3.0753
 [retrain] epoch 18  loss 3.0342
 leakage check PASS: 0 of 359 holdout event_ids in train/validation data
-best epoch 18, last epoch 20, stopped early: False
+best epoch 18, last epoch 21, stopped early: True
 
 HOLDOUT (10-16 Nov 2026)
 scored: {'members_with_views': 281, 'views_total': 359, 'members_scored': 215, 'views_scored': 254, 'relevant_pairs': 251}
