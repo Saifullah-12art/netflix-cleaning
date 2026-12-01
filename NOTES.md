@@ -269,7 +269,7 @@ single-threaded with deterministic ops, and batches come from a seeded generator
 |---|---|
 | Cutoff | 2026-11-10. The model learns only from `train.csv` (17 Aug to 9 Nov) |
 | Inner-train / validation | before 3 Nov (4,091 views) / 3 to 9 Nov (370 views), both from `train.csv` |
-| Holdout | `holdout.csv` (10 to 16 Nov), read once at the end, only for the final score |
+| Holdout | `holdout.csv` (10 to 16 Nov), read once, before training, for the leakage check only; then used only for the final score |
 | Label | every view is a positive (repeat views count again). `completed` is not used |
 | User tower | member_id embedding (32) + profile_type and country embeddings (8 each) → MLP 48 → 128 → 64 |
 | Item tower | title_id embedding (32) + title_type, primary_genre, secondary_genre (blank → "none"), maturity_rating embeddings (8 each) → MLP 64 → 128 → 64 |
@@ -292,9 +292,13 @@ single-threaded with deterministic ops, and batches come from a seeded generator
   (ties: alphabetical). See open question 4.
 - Vocabularies and member features are fitted on that phase's training data only.
   The candidate titles are the ones seen in that phase's training data.
-- **Leakage check.** Before the holdout is scored, the script checks that none of
-  its 359 event_ids is in inner-train, validation or train, and stops with an
-  error if any is. Result: 0 overlap.
+- **Leakage check, before any training.** Right after `train.csv` is loaded and
+  split, the script reads `holdout.csv` and checks that none of its 359
+  event_ids is in inner-train, validation or train. If any is, it stops with an
+  error before training, so no model or vector file is written (tested by
+  planting one train event_id in a copy of the holdout). Result: 0 overlap. The
+  holdout isn't used again until the final model is scored. All data checks use
+  explicit errors, not `assert`, so they still run under `python -O`.
 
 ### Best epoch and where it stopped
 
