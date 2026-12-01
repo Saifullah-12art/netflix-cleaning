@@ -1,6 +1,6 @@
 Paired bootstrap over 215 holdout members, 1000 resamples, seed 42
-share of resamples where the model beats the baseline: 0.996
+share of resamples where the model beats the baseline: 0.991
                            recommender  point_estimate  ci95_low  ci95_high
-                             two_tower        0.365891  0.305426   0.430252
+                             two_tower        0.358140  0.293004   0.423275
                          popular_top10        0.230233  0.179070   0.286047
-difference (two_tower - popular_top10)        0.135659  0.037209   0.234109
+difference (two_tower - popular_top10)        0.127907  0.027888   0.227907
