@@ -1,4 +1,5 @@
 train.csv 4461 views | inner-train 4091 (2026-08-17..2026-11-02) | validation 370 (2026-11-03..2026-11-09)
+leakage check PASS: 0 of 359 holdout event_ids in train/validation data
 W&B mode: offline
 validation: {'members_with_views': 271, 'views_total': 370, 'members_scored': 217, 'views_scored': 281, 'relevant_pairs': 270}
 [select] epoch  1  loss 5.5942  val R@10 0.0906  NDCG@10 0.0483
@@ -43,7 +44,6 @@ popular top 10 on validation (built from inner-train): {'recall@10': 0.184331797
 [retrain] epoch 16  loss 3.1213
 [retrain] epoch 17  loss 3.0753
 [retrain] epoch 18  loss 3.0342
-leakage check PASS: 0 of 359 holdout event_ids in train/validation data
 best epoch 18, last epoch 21, stopped early: True
 
 HOLDOUT (10-16 Nov 2026)

@@ -13,7 +13,10 @@ Pipeline
    NDCG@10 after every epoch; stop after PATIENCE epochs without a Recall@10
    improvement and keep the best epoch number.
 3. Retrain from scratch on ALL of train.csv for that best number of epochs.
-4. Only then read data/clean/holdout.csv (once) and score the model and the
+4. data/clean/holdout.csv is read once, right after train.csv is loaded and
+   split, only to run the leakage check before any training (the run stops
+   there, with no model or vector file written, if it fails). It is not
+   touched again until the final model is trained; then it scores the model and the
    popular-top-10 baseline with identical rules.
 
 Label: every view is a positive. `completed` is NOT used (unreliable, see NOTES.md).
@@ -82,6 +85,13 @@ ITEM_CAT = ["title_type", "primary_genre", "secondary_genre", "maturity_rating"]
 
 
 # --------------------------------------------------------------------------- utils
+def require(ok, message: str) -> None:
+    """Stop the run with an error if a check fails. Unlike `assert`, this still
+    runs under `python -O`."""
+    if not ok:
+        raise SystemExit(f"STOP: {message}")
+
+
 def set_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -378,27 +388,40 @@ def fit(train_df, catalog, cfg, epochs, val=None, log_prefix="", run=None, tb=No
 def main():
     wandb_mode = configure_wandb_env()
     cfg = CONFIG
-    RESULTS_DIR.mkdir(exist_ok=True)
-    MODELS_DIR.mkdir(exist_ok=True)
 
     # ---- train.csv only -------------------------------------------------------
     train = read_events(TRAIN_CSV)
     catalog = read_catalog(CATALOG_CSV)
-    assert (train["split"] == "train").all()
-    assert train["event_datetime"].max() < cfg["cutoff"]
+    require((train["split"] == "train").all(), 'train.csv has rows whose split is not "train"')
+    require(train["event_datetime"].max() < cfg["cutoff"], "train.csv has events on/after the cutoff")
     # every training title must be in the catalog, and the catalog features must
     # agree with the columns already joined (on title_id) by the cleaning stage
     joined = train.drop_duplicates("title_id").set_index("title_id")[ITEM_CAT].sort_index()
-    assert set(joined.index) <= set(catalog["title_id"])
-    assert joined.equals(catalog.set_index("title_id").loc[joined.index, ITEM_CAT])
+    require(set(joined.index) <= set(catalog["title_id"]), "train.csv has title_ids missing from the catalog")
+    require(joined.equals(catalog.set_index("title_id").loc[joined.index, ITEM_CAT]),
+            "catalog title features differ from the ones joined into train.csv")
     inner = train[train["event_datetime"] < cfg["val_start"]].copy()
     val = train[train["event_datetime"] >= cfg["val_start"]].copy()
-    assert len(inner) + len(val) == len(train)
-    assert inner["event_datetime"].max() < val["event_datetime"].min()
+    require(len(inner) + len(val) == len(train), "inner-train + validation != train.csv")
+    require(inner["event_datetime"].max() < val["event_datetime"].min(),
+            "inner-train and validation dates overlap")
     print(f"train.csv {len(train)} views | inner-train {len(inner)} "
           f"({inner.event_datetime.min()}..{inner.event_datetime.max()}) | "
           f"validation {len(val)} ({val.event_datetime.min()}..{val.event_datetime.max()})")
 
+    # ---- leakage guard BEFORE any training -----------------------------------
+    # holdout.csv is read once, here. It is used only for this check until the
+    # final model is trained; nothing below trains, stops early or tunes on it.
+    holdout = read_events(HOLDOUT_CSV)
+    used_ids = set(inner["event_id"]) | set(val["event_id"]) | set(train["event_id"])
+    overlap = used_ids & set(holdout["event_id"])
+    require(not overlap, f"{len(overlap)} holdout event_ids are in training/validation data, "
+                         f"e.g. {sorted(overlap)[:5]}")
+    require(holdout["event_datetime"].min() >= cfg["cutoff"], "holdout has events before the cutoff")
+    print(f"leakage check PASS: 0 of {len(holdout)} holdout event_ids in train/validation data")
+
+    RESULTS_DIR.mkdir(exist_ok=True)
+    MODELS_DIR.mkdir(exist_ok=True)
     print(f"W&B mode: {wandb_mode}")
     run = wandb.init(project="zero-netflix-two-tower", mode=wandb_mode, config=cfg, dir=str(ROOT))
     # TensorBoard alongside W&B; one sub-folder per run, named after the W&B run id.
@@ -430,17 +453,7 @@ def main():
     mem_vec.to_csv(MODELS_DIR / "member_vectors.csv", index=False, float_format="%.9g")
     title_vec.to_csv(MODELS_DIR / "title_vectors.csv", index=False, float_format="%.9g")
 
-    # ---- leakage guard, then read holdout ONCE ---------------------------------
-    holdout = read_events(HOLDOUT_CSV)
-    used_ids = set(inner["event_id"]) | set(val["event_id"]) | set(train["event_id"])
-    overlap = used_ids & set(holdout["event_id"])
-    if overlap:  # explicit check (not `assert`, which `python -O` would skip)
-        raise SystemExit(f"STOP: {len(overlap)} holdout event_ids are in training/validation data, "
-                         f"e.g. {sorted(overlap)[:5]}")
-    if holdout["event_datetime"].min() < cfg["cutoff"]:
-        raise SystemExit("STOP: holdout has events before the cutoff")
-    print(f"leakage check PASS: 0 of {len(holdout)} holdout event_ids in train/validation data")
-
+    # ---- score the holdout (loaded and checked before training) ----------------
     ho_relevant, ho_seen, ho_stats = build_eval_set(train, holdout)
     members = list(ho_relevant)
     model_m = metrics_at_k(model_recs(final_model, final_fs, members, ho_seen, cfg["k"]), ho_relevant, cfg["k"])
