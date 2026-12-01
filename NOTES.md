@@ -215,6 +215,19 @@ The size of the lead is uncertain, anywhere from about 4 to 23 points of Recall@
 This only covers member-sampling noise. It doesn't cover a different week, or a
 different training seed.
 
+### Experiment tracking
+
+- **TensorBoard is the main tracker.** It needs no key or account. Every run
+  writes its per-epoch curves to `runs/` (see "Training curves" below).
+- **W&B runs offline as a backup**, because my W&B accounts are disabled.
+  Settings come from a local `.env`, copied from the committed `.env.example`. The
+  real `.env` is gitignored and never committed. If `WANDB_API_KEY` is empty,
+  `train_two_tower.py` forces `WANDB_MODE=offline`, so a run never asks for a key.
+- **To switch W&B online later:** put the key in `.env` (`WANDB_API_KEY=...`) and
+  set `WANDB_MODE=online`. Then upload the earlier offline runs with
+  `wandb sync wandb/offline-run-*`. Values already set in the shell take priority
+  over `.env`.
+
 ### Weights & Biases
 
 W&B accounts are disabled, so the run was logged **offline**
