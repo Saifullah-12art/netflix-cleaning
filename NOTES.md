@@ -137,8 +137,8 @@ Re-run with `python train_two_tower.py` (needs `pip install -r requirements.txt`
 One command trains, selects the epoch, retrains, scores the holdout and writes
 `results/epoch_metrics.csv`, `results/final_comparison.csv` and
 `results/training_curves.png`. Console output of the committed run:
-`results/run_output.txt`. **Run twice: both CSVs were byte-identical** (same
-SHA-256), because seed 42 is set for torch, numpy and random, torch runs
+`results/run_output.txt`. **Run twice with the 60-epoch cap: both CSVs were
+byte-identical**, because seed 42 is set for torch, numpy and random, torch runs
 single-threaded with deterministic ops, and batches come from a seeded generator.
 
 ### Settings
@@ -154,9 +154,9 @@ single-threaded with deterministic ops, and batches come from a seeded generator
 | Item features | raw title catalog, joined on title_id only (checked to match the columns in `train.csv`) |
 | Output | 64-d per tower, L2-normalised. Score = dot product |
 | Loss | softmax over in-batch negatives. Duplicate titles in a batch are masked, not counted as negatives. Logits divided by 0.1 in the loss only (see below) |
-| Optimiser | Adam, lr 1e-3, batch 256, no weight decay, no dropout |
+| Optimiser | Adam, lr 1e-3, batch 256. No weight decay, no dropout |
 | Seed | 42 (torch, numpy, random) |
-| Epochs | up to 20; stop when validation Recall@10 hasn't improved for 3 epochs; keep the best epoch |
+| Epochs | up to 60 (raised from 20, see below); stop when validation Recall@10 hasn't improved for 3 epochs; keep the best epoch |
 | Final model | retrained from scratch on all of `train.csv` for the best number of epochs |
 | Baseline | popular top 10 from `train.csv`, ranked by distinct members who watched each title |
 
@@ -176,17 +176,35 @@ single-threaded with deterministic ops, and batches come from a seeded generator
 
 ### Best epoch and where it stopped
 
-Validation Recall@10 peaked at **epoch 18 (0.422; NDCG@10 0.200, HitRate@10
-0.461)**. Epochs 19 and 20 were lower (0.407, 0.379), but that is only 2 epochs
-without improvement, so **early stopping never fired: training ran the full 20
-epochs** and stopped at the cap. With lr 1e-3 the model learns slowly, and the
-best epoch is close to the cap, so a higher cap might have found a later peak.
+**First run (cap 20):** validation Recall@10 peaked at epoch 18 (0.422). Epochs
+19 and 20 were lower, but that is only 2 epochs without improvement, so the
+20-epoch cap stopped training, not early stopping.
+
+**So the cap was raised to 60**, with everything else unchanged (patience 3 on
+validation Recall@10, lr 1e-3, 64 dims, temperature 0.1, seed 42). The choice
+used only validation (3 to 9 Nov); the holdout wasn't looked at to choose.
+
+**Second run (cap 60): early stopping triggered after epoch 21.** The best
+epoch is still **18 (validation Recall@10 0.422, NDCG@10 0.200, HitRate@10
+0.461)**. Epochs 19, 20 and 21 scored 0.407, 0.379 and 0.406, so 3 epochs
+without improvement. Epochs 1 to 20 are identical to the first run (same seed),
+so the 18-epoch retrain and the holdout scores below are unchanged.
+
+**Weight decay and dropout were removed** (the brief lists only Adam with
+lr 1e-3), so early stopping on validation Recall@10 is the only guard against
+overfitting. Training loss keeps falling (3.01 at epoch 18, 2.91 at epoch 21)
+while validation Recall@10 levels off and bounces between about 0.38 and 0.42
+from epoch 15 on. With 217 validation members, part of that bounce is noise,
+so the exact best epoch is not precise.
+
 For context, popular top 10 built from inner-train scored 0.184 Recall@10 on
-validation. The final model was retrained on all of `train.csv` for 18 epochs.
+validation. The final model was retrained from scratch on all of `train.csv`
+for 18 epochs.
 
 ![Training curves](results/training_curves.png)
 
-Green dotted line: best epoch (18). The orange dashed loss curve is the final
+Green dotted line: best epoch (18). Red dashed line: early stop after epoch
+21. The orange dashed loss curve is the final
 retrain on all of `train.csv`. It has no validation metrics, because validation
 is inside its training data.
 
@@ -232,7 +250,7 @@ member-sampling noise, not a different week or training seed.
 - **TensorBoard is the main tracker.** No key or account needed. Each run writes
   the config, per-epoch train loss and validation Recall@10, NDCG@10 and
   HitRate@10 to `runs/two_tower_<run id>/`. The committed run is
-  `runs/two_tower_016ub1cn/`. View it with `tensorboard --logdir runs`.
+  `runs/two_tower_56dsnmes/`. View it with `tensorboard --logdir runs`.
   `python export_training_curves.py` exports the scalars to
   `results/training_curves.csv`.
 - **W&B also logs the same config and metrics**, plus holdout metrics, offline.
@@ -242,6 +260,6 @@ member-sampling noise, not a different week or training seed.
   key in `.env`, set `WANDB_MODE=online`, and upload earlier runs with
   `wandb sync wandb/offline-run-*`.
 - The config logged to both holds every setting above: cutoff, validation start,
-  tower dims, epoch cap, patience, lr, batch size, seed, loss and temperature.
+  tower dims, epoch cap (60), patience, lr, batch size, seed, loss and temperature.
 
 Model weights are saved to `models/two_tower.pt` (gitignored).
