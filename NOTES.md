@@ -11,7 +11,11 @@ Re-run with:
 python clean_events.py "data/raw/Netflix viewing events export, 17 Aug to 16 Nov 2026.csv" "data/raw/Netflix title catalog, November 2026.csv" data/clean
 ```
 
-## 2. Prompt used for the cleaning
+## 2. Prompts
+
+To reproduce: run clean_events.py, then train_two_tower.py, then load_model.py.
+
+### 2.1 Cleaning prompt
 
 ```
 Clean the Netflix viewing events export and split it for a recommendation model.
@@ -73,71 +77,9 @@ CHECKS. Print each one and stop if any fails:
 Then show me the cleaning log and five example event_ids per rule.
 ```
 
-## 3. What was checked
-
-From `data/clean/run_output.txt`. All passed. Outputs are written only if every
-check passes.
-
-| Check | Result |
-|---|---|
-| No duplicate event_id or catalog title_id | PASS |
-| kept + removed = 5,000 | PASS: 4,820 + 180 = 5,000 |
-| No event_id in both kept and removed | PASS: 0 overlapping |
-| 4,820 kept, 180 removed | PASS |
-| train = 4,461 rows, 2026-08-17 to 2026-11-09 | PASS |
-| holdout = 359 rows, 2026-11-10 to 2026-11-16 | PASS |
-| Latest train date is before earliest holdout date | PASS: 2026-11-09 < 2026-11-10 |
-| Split values are exactly "train" and "holdout" | PASS |
-| Every holdout member appears in train | PASS: 0 holdout-only members |
-| Every holdout title appears in train | PASS: 0 holdout-only titles |
-| No watch_seconds over 3,600 | PASS: 0 rows |
-| No blank device_type or country left | PASS: 0 rows |
-
-## 4. What was changed
-
-From `data/clean/cleaning_log.csv`:
-
-| Rule | Action | Rows affected | Example |
-|---|---|---|---|
-| 1 | title_id not in catalog (TT-0347, TT-0412, TT-0588): dropped, saved to removed_events.csv | 180 | EV-000002 |
-| 2 | watch_seconds blank: kept, left empty, `watch_seconds_issue = "blank"` | 69 | EV-000030 |
-| 3 | watch_seconds over 3,600: kept, set to empty, `watch_seconds_issue = "implausible_over_1h"` | 46 | EV-000045 |
-| 4 | completed converted to true/false (as reported); `completed_suspect = true` if true and watch_seconds < 120 or empty | 39 flagged | EV-000067 |
-| 5 | Blank device_type (132) or country (47) filled with "unknown" | 177 | EV-000037 |
-
-Flags added after the join (rows kept): `pre_release_view` 27, `runtime_missing` 104,
-`kids_profile_mature_title` 46.
-
-## 5. Decisions and why
-
-- **completed kept as reported, only flagged.** watch_seconds never goes over an
-  hour (max 3,598 s), while films run 84–134 min. Recalculating completion from
-  watch time vs runtime would mean no film could ever count as complete.
-- **The 27 pre-release views were kept.** They are on three titles: TT-0163 (10),
-  TT-0195 (6) and TT-0258 (11). Viewing doesn't start or jump at the catalog
-  release date. These titles are watched at a similar or higher daily rate before
-  it, from as early as 20 Aug. So the catalog date looks wrong, not the events.
-- **Cutoff is 2026-11-10.** It holds out the last 7 full days (10–16 Nov). Every
-  holdout member and title also appears in train. The holdout is 359 of 4,820
-  events (~7%).
-
-## 6. Open questions for Daniel
-
-1. What are TT-0347, TT-0412 and TT-0588? Together they account for the 180
-   dropped events.
-2. Is watch_seconds capped at an hour, or is it one session rather than the
-   total watch time?
-3. What are the correct release dates for TT-0163 (catalog: 2026-10-09),
-   TT-0195 (2026-10-30) and TT-0258 (2026-10-30)?
-4. Is country the member's home country or where the viewing happened?
-
-## 7. Training
-
-### Training prompts
+### 2.2 Training prompt
 
 Quoted word for word from the session.
-
-**1. Training prompt**
 
 ```
 Train the taste model: a two-tower recommender in PyTorch.
@@ -207,7 +149,7 @@ Adam lr 1e-3 with no weight decay or dropout, catalog features joined on
 title_id, explicit leakage stop). Best epoch 18, but the 20-epoch cap ended
 training, not early stopping.
 
-**2. Follow-up: epoch cap raised to 60**
+### 2.3 Follow-up: epoch cap raised to 60
 
 ```
 The best epoch was 18 of 20, so the cap stopped training, not early stopping.
@@ -227,7 +169,7 @@ What it changed: only the epoch cap (20 → 60). Early stopping triggered after
 epoch 21 with best epoch still 18, so the retrain, holdout scores and bootstrap
 intervals stayed the same.
 
-**3. Follow-up: saved model and vectors**
+### 2.4 Follow-up: saved model and vectors
 
 ```
 The stage needs the saved model and vectors in the repo. Right now the weights
@@ -254,6 +196,70 @@ Commit, push, and show me git log --oneline -1 and the file sizes.
 What it changed: the original training prompt didn't ask for the saved model
 (the weights were gitignored), so this follow-up added `models/two_tower.pt`,
 `models/member_vectors.csv`, `models/title_vectors.csv` and `load_model.py`.
+
+## 3. What was checked
+
+From `data/clean/run_output.txt`. All passed. Outputs are written only if every
+check passes.
+
+| Check | Result |
+|---|---|
+| No duplicate event_id or catalog title_id | PASS |
+| kept + removed = 5,000 | PASS: 4,820 + 180 = 5,000 |
+| No event_id in both kept and removed | PASS: 0 overlapping |
+| 4,820 kept, 180 removed | PASS |
+| train = 4,461 rows, 2026-08-17 to 2026-11-09 | PASS |
+| holdout = 359 rows, 2026-11-10 to 2026-11-16 | PASS |
+| Latest train date is before earliest holdout date | PASS: 2026-11-09 < 2026-11-10 |
+| Split values are exactly "train" and "holdout" | PASS |
+| Every holdout member appears in train | PASS: 0 holdout-only members |
+| Every holdout title appears in train | PASS: 0 holdout-only titles |
+| No watch_seconds over 3,600 | PASS: 0 rows |
+| No blank device_type or country left | PASS: 0 rows |
+
+## 4. What was changed
+
+From `data/clean/cleaning_log.csv`:
+
+| Rule | Action | Rows affected | Example |
+|---|---|---|---|
+| 1 | title_id not in catalog (TT-0347, TT-0412, TT-0588): dropped, saved to removed_events.csv | 180 | EV-000002 |
+| 2 | watch_seconds blank: kept, left empty, `watch_seconds_issue = "blank"` | 69 | EV-000030 |
+| 3 | watch_seconds over 3,600: kept, set to empty, `watch_seconds_issue = "implausible_over_1h"` | 46 | EV-000045 |
+| 4 | completed converted to true/false (as reported); `completed_suspect = true` if true and watch_seconds < 120 or empty | 39 flagged | EV-000067 |
+| 5 | Blank device_type (132) or country (47) filled with "unknown" | 177 | EV-000037 |
+
+Flags added after the join (rows kept): `pre_release_view` 27, `runtime_missing` 104,
+`kids_profile_mature_title` 46.
+
+## 5. Decisions and why
+
+- **completed kept as reported, only flagged.** watch_seconds never goes over an
+  hour (max 3,598 s), while films run 84–134 min. Recalculating completion from
+  watch time vs runtime would mean no film could ever count as complete.
+- **The 27 pre-release views were kept.** They are on three titles: TT-0163 (10),
+  TT-0195 (6) and TT-0258 (11). Viewing doesn't start or jump at the catalog
+  release date. These titles are watched at a similar or higher daily rate before
+  it, from as early as 20 Aug. So the catalog date looks wrong, not the events.
+- **Cutoff is 2026-11-10.** It holds out the last 7 full days (10–16 Nov). Every
+  holdout member and title also appears in train. The holdout is 359 of 4,820
+  events (~7%).
+
+## 6. Open questions for Daniel
+
+1. What are TT-0347, TT-0412 and TT-0588? Together they account for the 180
+   dropped events.
+2. Is watch_seconds capped at an hour, or is it one session rather than the
+   total watch time?
+3. What are the correct release dates for TT-0163 (catalog: 2026-10-09),
+   TT-0195 (2026-10-30) and TT-0258 (2026-10-30)?
+4. Is country the member's home country or where the viewing happened?
+
+## 7. Training
+
+### Training prompts
+
+The prompts used for training are quoted in section 2.2-2.4.
 
 Re-run with `python train_two_tower.py` (needs `pip install -r requirements.txt`).
 One command trains, selects the epoch, retrains, scores the holdout and writes
