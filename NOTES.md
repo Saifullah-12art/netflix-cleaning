@@ -323,8 +323,8 @@ of the lead is uncertain (bootstrap below).**
 
 ### Bootstrap confidence intervals (Recall@10, holdout)
 
-Re-run with `python bootstrap_holdout.py` after `train_two_tower.py` (it needs
-`models/two_tower.pt`). It rebuilds both top-10 lists with the same rules,
+Re-run with `python bootstrap_holdout.py`. It loads the committed
+`models/two_tower.pt`. It rebuilds both top-10 lists with the same rules,
 checks the point estimates match `results/final_comparison.csv`, then resamples
 the 215 scored members with replacement **1,000 times (seed 42)**, using the
 same members for both recommenders (paired). Nothing is trained or tuned.
@@ -356,4 +356,48 @@ member-sampling noise, not a different week or training seed.
 - The config logged to both holds every setting above: cutoff, validation start,
   tower dims, epoch cap (60), patience, lr, batch size, seed, loss and temperature.
 
-Model weights are saved to `models/two_tower.pt` (gitignored).
+### Saved model
+
+The final model (retrained on all of `train.csv` for 18 epochs) and its vectors
+are committed in `models/`. `train_two_tower.py` writes all three files.
+
+| File | Size | What it holds |
+|---|---|---|
+| `models/two_tower.pt` | 290,590 bytes (284 KB) | PyTorch checkpoint, a dict with `state_dict` (all weights, plus the `item_feats` buffer: each title's feature indices), `config` (every setting, including `embedding_dim` 64, `loss_temperature` 0.1, `seed` 42, `best_epoch` 18, `cutoff` 2026-11-10) and `mappings` (member_id and title_id index lists, where position = embedding row and 0 = unknown; candidate title_ids; profile_type, country and title-feature index lists; each member's profile_type and country) |
+| `models/member_vectors.csv` | 505,812 bytes (494 KB) | 599 rows: `member_id`, `v0`..`v63` |
+| `models/title_vectors.csv` | 256,733 bytes (251 KB) | 298 rows: `title_id`, `title_name`, `v0`..`v63` |
+
+- The vectors are the user and item tower outputs, L2-normalised, exactly what
+  the recommender scores with: score = dot product of a member vector and a
+  title vector. Values are written with 9 significant digits, enough to
+  round-trip float32.
+- 298 titles, not 300: the candidates are the titles watched in `train.csv`.
+  Two catalog titles were never watched there.
+- To get a member's top 10: dot their vector with every title vector, leave out
+  titles they watched in `train.csv`, and take the 10 highest scores.
+
+**Loading the model:**
+
+```python
+from load_model import load
+model, fs, config = load()          # reads models/two_tower.pt, refits nothing
+```
+
+or by hand:
+
+```python
+import torch, train_two_tower as T
+ckpt = torch.load("models/two_tower.pt", weights_only=True)
+fs = T.FeatureSpace.from_mappings(ckpt["mappings"], ckpt["state_dict"]["item_feats"])
+model = T.TwoTower(fs, ckpt["config"]); model.load_state_dict(ckpt["state_dict"]); model.eval()
+```
+
+**Loading the vectors:** `pd.read_csv("models/title_vectors.csv",
+keep_default_na=False)`, so no title name is read as missing.
+
+**Check:** `python load_model.py` loads the checkpoint and checks the config.
+It then recomputes holdout Recall@10 (0.358140) and checks that it matches
+`results/final_comparison.csv`. It also checks that every exported vector has
+unit length, and that the vectors' dot product gives the same top 10 as the
+model for 5 sample members (M-10004, M-10114, M-10228, M-10369, M-10484).
+All checks pass.
