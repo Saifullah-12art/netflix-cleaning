@@ -121,6 +121,13 @@ class Vocab:
         self.itos = ["<unk>"] + sorted(set(values))
         self.stoi = {s: i for i, s in enumerate(self.itos)}
 
+    @classmethod
+    def from_itos(cls, itos):
+        v = cls.__new__(cls)
+        v.itos = list(itos)
+        v.stoi = {s: i for i, s in enumerate(v.itos)}
+        return v
+
     def __len__(self):
         return len(self.itos)
 
@@ -162,6 +169,30 @@ class FeatureSpace:
 
     def item_index(self, title_ids) -> torch.Tensor:
         return torch.from_numpy(self.title_vocab(title_ids))
+
+    def mappings(self) -> dict:
+        """Plain lists/dicts, so torch.load(weights_only=True) can read them."""
+        return {
+            "member_id_index": self.member_vocab.itos,  # position = embedding row; 0 = <unk>
+            "title_id_index": self.title_vocab.itos,
+            "candidate_title_ids": self.title_ids,
+            "user_feature_index": {c: self.user_vocabs[c].itos for c in USER_CAT},
+            "item_feature_index": {c: self.item_vocabs[c].itos for c in ITEM_CAT},
+            "member_features": {c: self.user_attr[c].to_dict() for c in USER_CAT},
+        }
+
+    @classmethod
+    def from_mappings(cls, mp: dict, item_feats: torch.Tensor) -> "FeatureSpace":
+        """Rebuild from a saved checkpoint, without refitting on any data."""
+        fs = cls.__new__(cls)
+        fs.member_vocab = Vocab.from_itos(mp["member_id_index"])
+        fs.title_vocab = Vocab.from_itos(mp["title_id_index"])
+        fs.title_ids = list(mp["candidate_title_ids"])
+        fs.user_vocabs = {c: Vocab.from_itos(v) for c, v in mp["user_feature_index"].items()}
+        fs.item_vocabs = {c: Vocab.from_itos(v) for c, v in mp["item_feature_index"].items()}
+        fs.user_attr = {c: pd.Series(v) for c, v in mp["member_features"].items()}
+        fs.item_feats = item_feats.clone()
+        return fs
 
 
 # --------------------------------------------------------------------------- model
@@ -272,6 +303,24 @@ def model_recs(model, fs: FeatureSpace, members, seen: dict, k: int) -> dict:
     return out
 
 
+@torch.no_grad()
+def export_vectors(model, fs: FeatureSpace, raw_catalog_path: Path):
+    """L2-normalised 64-d vectors, exactly the ones the dot-product score uses."""
+    model.eval()
+    members = fs.member_vocab.itos[1:]  # skip <unk>
+    u = model.user_emb(fs.user_tensor(members)).numpy()
+    titles = fs.title_ids
+    v = model.item_emb(fs.item_index(titles)).numpy()
+    cols = [f"v{j}" for j in range(u.shape[1])]
+    mem = pd.concat([pd.DataFrame({"member_id": members}), pd.DataFrame(u, columns=cols)], axis=1)
+    names = pd.read_csv(raw_catalog_path, dtype=str, keep_default_na=False)
+    names = names.assign(title_id=names["title_id"].str.strip(),
+                         title_name=names["title_name"].str.strip()).set_index("title_id")["title_name"]
+    tit = pd.concat([pd.DataFrame({"title_id": titles, "title_name": names.loc[titles].values}),
+                     pd.DataFrame(v, columns=cols)], axis=1)
+    return mem, tit
+
+
 def popular_ranking(train_df: pd.DataFrame) -> list:
     """Titles ranked by number of DISTINCT members; ties by title_id."""
     pop = train_df.groupby("title_id")["member_id"].nunique().reset_index(name="members")
@@ -371,7 +420,15 @@ def main():
     # ---- phase 2: retrain on ALL of train.csv for best_epoch epochs ------------
     final_model, final_fs, retrain_rows, _ = fit(train, catalog, cfg, best["epoch"], val=None,
                                                  log_prefix="retrain", run=run, tb=tb)
-    torch.save(final_model.state_dict(), MODELS_DIR / "two_tower.pt")
+    torch.save({
+        "state_dict": final_model.state_dict(),
+        "config": {**cfg, "best_epoch": best["epoch"], "trained_on": "all of train.csv"},
+        "mappings": final_fs.mappings(),
+    }, MODELS_DIR / "two_tower.pt")
+    mem_vec, title_vec = export_vectors(final_model, final_fs, CATALOG_CSV)
+    # %.9g round-trips float32 exactly
+    mem_vec.to_csv(MODELS_DIR / "member_vectors.csv", index=False, float_format="%.9g")
+    title_vec.to_csv(MODELS_DIR / "title_vectors.csv", index=False, float_format="%.9g")
 
     # ---- leakage guard, then read holdout ONCE ---------------------------------
     holdout = read_events(HOLDOUT_CSV)

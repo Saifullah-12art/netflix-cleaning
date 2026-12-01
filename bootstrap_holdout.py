@@ -39,10 +39,10 @@ def main():
     holdout = T.read_events(T.HOLDOUT_CSV)
     assert not set(train["event_id"]) & set(holdout["event_id"])
 
-    torch.manual_seed(cfg["seed"])
-    fs = T.FeatureSpace(train, T.read_catalog(T.CATALOG_CSV))
-    model = T.TwoTower(fs, cfg)
-    model.load_state_dict(torch.load(weights))
+    ckpt = torch.load(weights, weights_only=True)
+    fs = T.FeatureSpace.from_mappings(ckpt["mappings"], ckpt["state_dict"]["item_feats"])
+    model = T.TwoTower(fs, ckpt["config"])
+    model.load_state_dict(ckpt["state_dict"])
 
     relevant, seen, stats = T.build_eval_set(train, holdout)
     members = sorted(relevant)
