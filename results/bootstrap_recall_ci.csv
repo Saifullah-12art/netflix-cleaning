@@ -1,0 +1,4 @@
+metric,recommender,point_estimate,ci95_low,ci95_high,bootstrap_se,n_boot,seed,members_scored,views_scored
+recall@10,two_tower,0.365891,0.305426,0.430252,0.031807,1000,42,215,254
+recall@10,popular_top10,0.230233,0.179070,0.286047,0.027924,1000,42,215,254
+recall@10,difference (two_tower - popular_top10),0.135659,0.037209,0.234109,0.049480,1000,42,215,254
