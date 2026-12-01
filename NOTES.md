@@ -178,7 +178,9 @@ Both recommenders follow the same rules. Each gives 10 titles per member and
 leaves out titles that member watched in `train.csv`. They are scored only on
 holdout titles the member hadn't watched before. 281 members had holdout views
 (359 views). **215 members and 254 views were scored** (251 distinct
-member-title pairs). The other 66 members only rewatched titles.
+member-title pairs). **Why 215 of 281:** the other 66 members' holdout views
+were all titles they had already watched in `train.csv`, so they had nothing new
+to recommend or score (281 − 215 = 66; 105 of the 359 holdout views are rewatches).
 
 | Recommender | Recall@10 | NDCG@10 | HitRate@10 |
 |---|---|---|---|
