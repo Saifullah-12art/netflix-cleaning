@@ -1,33 +1,51 @@
 train.csv 4461 views | inner-train 4091 (2026-08-17..2026-11-02) | validation 370 (2026-11-03..2026-11-09)
+W&B mode: offline
 validation: {'members_with_views': 271, 'views_total': 370, 'members_scored': 217, 'views_scored': 281, 'relevant_pairs': 270}
-[select] epoch  1  loss 5.6298  val R@10 0.0791  NDCG@10 0.0446
-[select] epoch  2  loss 5.3555  val R@10 0.1137  NDCG@10 0.0577
-[select] epoch  3  loss 5.2008  val R@10 0.1559  NDCG@10 0.0727
-[select] epoch  4  loss 4.9555  val R@10 0.2112  NDCG@10 0.0969
-[select] epoch  5  loss 4.6556  val R@10 0.2389  NDCG@10 0.1251
-[select] epoch  6  loss 4.3662  val R@10 0.3011  NDCG@10 0.1537
-[select] epoch  7  loss 4.1152  val R@10 0.3418  NDCG@10 0.1649
-[select] epoch  8  loss 3.9471  val R@10 0.3656  NDCG@10 0.1669
-[select] epoch  9  loss 3.7743  val R@10 0.3917  NDCG@10 0.1767
-[select] epoch 10  loss 3.6469  val R@10 0.3717  NDCG@10 0.1804
-[select] epoch 11  loss 3.5723  val R@10 0.3909  NDCG@10 0.1946
-[select] epoch 12  loss 3.4944  val R@10 0.3779  NDCG@10 0.1835
-[select] early stop: no val Recall@10 gain for 3 epochs
-best epoch 9  val R@10 0.3917  NDCG@10 0.1767
+[select] epoch  1  loss 5.5942  val R@10 0.0906  NDCG@10 0.0483
+[select] epoch  2  loss 5.3282  val R@10 0.1137  NDCG@10 0.0635
+[select] epoch  3  loss 5.1648  val R@10 0.1091  NDCG@10 0.0591
+[select] epoch  4  loss 4.9614  val R@10 0.1175  NDCG@10 0.0571
+[select] epoch  5  loss 4.7129  val R@10 0.1321  NDCG@10 0.0688
+[select] epoch  6  loss 4.4425  val R@10 0.1659  NDCG@10 0.0791
+[select] epoch  7  loss 4.1941  val R@10 0.1974  NDCG@10 0.1013
+[select] epoch  8  loss 3.9782  val R@10 0.2366  NDCG@10 0.1166
+[select] epoch  9  loss 3.8013  val R@10 0.2803  NDCG@10 0.1279
+[select] epoch 10  loss 3.6417  val R@10 0.2995  NDCG@10 0.1491
+[select] epoch 11  loss 3.5114  val R@10 0.3333  NDCG@10 0.1622
+[select] epoch 12  loss 3.4063  val R@10 0.3364  NDCG@10 0.1710
+[select] epoch 13  loss 3.3052  val R@10 0.3533  NDCG@10 0.1756
+[select] epoch 14  loss 3.2305  val R@10 0.3748  NDCG@10 0.1770
+[select] epoch 15  loss 3.1623  val R@10 0.3786  NDCG@10 0.1935
+[select] epoch 16  loss 3.0969  val R@10 0.3717  NDCG@10 0.1826
+[select] epoch 17  loss 3.0562  val R@10 0.3879  NDCG@10 0.1893
+[select] epoch 18  loss 3.0121  val R@10 0.4224  NDCG@10 0.1999
+[select] epoch 19  loss 2.9775  val R@10 0.4071  NDCG@10 0.2038
+[select] epoch 20  loss 2.9361  val R@10 0.3786  NDCG@10 0.1877
+best epoch 18  val R@10 0.4224  NDCG@10 0.1999
 popular top 10 on validation (built from inner-train): {'recall@10': 0.18433179723502305, 'ndcg@10': 0.11865391355679283, 'hitrate@10': 0.22119815668202766}
-[retrain] epoch  1  loss 5.5399
-[retrain] epoch  2  loss 5.2847
-[retrain] epoch  3  loss 5.1150
-[retrain] epoch  4  loss 4.8224
-[retrain] epoch  5  loss 4.4741
-[retrain] epoch  6  loss 4.1909
-[retrain] epoch  7  loss 3.9655
-[retrain] epoch  8  loss 3.7866
-[retrain] epoch  9  loss 3.6761
+[retrain] epoch  1  loss 5.6305
+[retrain] epoch  2  loss 5.3560
+[retrain] epoch  3  loss 5.2128
+[retrain] epoch  4  loss 5.0417
+[retrain] epoch  5  loss 4.8101
+[retrain] epoch  6  loss 4.5448
+[retrain] epoch  7  loss 4.2632
+[retrain] epoch  8  loss 4.0190
+[retrain] epoch  9  loss 3.8225
+[retrain] epoch 10  loss 3.6548
+[retrain] epoch 11  loss 3.5139
+[retrain] epoch 12  loss 3.4015
+[retrain] epoch 13  loss 3.3030
+[retrain] epoch 14  loss 3.2364
+[retrain] epoch 15  loss 3.1745
+[retrain] epoch 16  loss 3.1213
+[retrain] epoch 17  loss 3.0753
+[retrain] epoch 18  loss 3.0342
 leakage check PASS: 0 of 359 holdout event_ids in train/validation data
+best epoch 18, last epoch 20, stopped early: False
 
 HOLDOUT (10-16 Nov 2026)
 scored: {'members_with_views': 281, 'views_total': 359, 'members_scored': 215, 'views_scored': 254, 'relevant_pairs': 251}
   recommender  recall@10  ndcg@10  hitrate@10
-    two_tower   0.365891 0.177553    0.404651
+    two_tower   0.358140 0.180526    0.381395
 popular_top10   0.230233 0.136901    0.260465
