@@ -1,7 +1,10 @@
 """Two-tower recommender vs. popular-top-10 baseline on the cleaned Netflix events.
 
 Run:  python train_two_tower.py
-(WANDB_MODE=offline is respected; the run is also forced to mode="offline".)
+
+Experiment tracking: TensorBoard (runs/) always. W&B as a backup: settings come
+from .env (see .env.example). With no WANDB_API_KEY the W&B run is forced offline,
+so it never asks for a key.
 
 Pipeline
 1. Read data/clean/train.csv only. Split it into inner-train (< 2026-11-03) and
@@ -26,9 +29,19 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import wandb
+from dotenv import load_dotenv
 from torch.utils.tensorboard import SummaryWriter
 
 ROOT = Path(__file__).resolve().parent
+
+
+def configure_wandb_env() -> str:
+    """Load .env (values already set in the shell win), then force offline mode
+    when there is no API key. Returns the W&B mode to use."""
+    load_dotenv(ROOT / ".env", override=False)
+    if not os.environ.get("WANDB_API_KEY", "").strip():
+        os.environ["WANDB_MODE"] = "offline"
+    return os.environ.setdefault("WANDB_MODE", "offline")
 TRAIN_CSV = ROOT / "data" / "clean" / "train.csv"
 HOLDOUT_CSV = ROOT / "data" / "clean" / "holdout.csv"
 RESULTS_DIR = ROOT / "results"
@@ -299,6 +312,7 @@ def fit(train_df, cfg, epochs, val=None, log_prefix="", run=None, tb=None):
 
 
 def main():
+    wandb_mode = configure_wandb_env()
     cfg = CONFIG
     RESULTS_DIR.mkdir(exist_ok=True)
     MODELS_DIR.mkdir(exist_ok=True)
@@ -315,7 +329,8 @@ def main():
           f"({inner.event_datetime.min()}..{inner.event_datetime.max()}) | "
           f"validation {len(val)} ({val.event_datetime.min()}..{val.event_datetime.max()})")
 
-    run = wandb.init(project="zero-netflix-two-tower", mode="offline", config=cfg, dir=str(ROOT))
+    print(f"W&B mode: {wandb_mode}")
+    run = wandb.init(project="zero-netflix-two-tower", mode=wandb_mode, config=cfg, dir=str(ROOT))
     # TensorBoard alongside W&B; one sub-folder per run, named after the W&B run id.
     tb = SummaryWriter(log_dir=str(ROOT / "runs" / f"two_tower_{run.id}"))
     tb.add_text("config", "\n".join(f"- {k_}: {v}" for k_, v in cfg.items()))
@@ -381,5 +396,4 @@ def main():
 
 
 if __name__ == "__main__":
-    os.environ.setdefault("WANDB_MODE", "offline")
     main()
