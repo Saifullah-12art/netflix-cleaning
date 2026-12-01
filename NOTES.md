@@ -227,9 +227,25 @@ is in `wandb/` (gitignored). Upload it later with:
 wandb sync wandb/offline-run-*
 ```
 
-**TensorBoard:** the same run also writes per-epoch train loss and validation
-Recall@10, NDCG@10 and HitRate@10 to `runs/` (gitignored, one folder per run).
-To view them, run `tensorboard --logdir runs` and open http://localhost:6006.
+### Training curves (TensorBoard)
+
+W&B accounts were disabled, so the offline W&B run above can't be viewed online
+until it is synced. TensorBoard was used instead, so the curves can be seen without
+a W&B account. `train_two_tower.py` writes per-epoch train loss and validation
+Recall@10, NDCG@10 and HitRate@10 to `runs/`, one folder per run. The event files
+of the committed run are in the repo (`runs/two_tower_hvuunmez/`, 4 KB).
+`python export_training_curves.py` exports every scalar in them to
+`results/training_curves.csv` and plots `results/training_curves.png`.
+
+![Training curves](results/training_curves.png)
+
+Green dotted line: best epoch (9, validation Recall@10 0.392). Red dashed line:
+early stop after epoch 12. The orange dashed loss curve is the final retrain on all
+of `train.csv` for 9 epochs. That retrain has no validation metrics, because
+validation is inside its training data.
+
+To open TensorBoard locally: `pip install tensorboard`, then run
+`tensorboard --logdir runs` from the repo root.
 
 Model weights are saved to `models/two_tower.pt` (gitignored). Results are in
 `results/epoch_metrics.csv` and `results/final_comparison.csv`.
