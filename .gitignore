@@ -1,9 +1,6 @@
 __pycache__/
 *.pyc
 wandb/
-models/
-*.pt
-*.pth
 
 # Secrets: the real .env is never committed (see .env.example)
 .env

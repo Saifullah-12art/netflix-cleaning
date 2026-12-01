@@ -3,3 +3,4 @@
 *.png binary
 *.tfevents.* binary
 runs/** binary
+*.pt binary
