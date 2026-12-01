@@ -219,13 +219,17 @@ different training seed.
 
 W&B accounts are disabled, so the run was logged **offline**
 (`wandb.init(project="zero-netflix-two-tower", mode="offline")`). The config holds
-every setting. Logged: per-epoch train loss, validation Recall@10 and NDCG@10,
+every setting. Logged: per-epoch train loss, validation Recall@10, NDCG@10 and HitRate@10,
 retrain loss, and final holdout metrics for the model and the baseline. The run
 is in `wandb/` (gitignored). Upload it later with:
 
 ```
 wandb sync wandb/offline-run-*
 ```
+
+**TensorBoard:** the same run also writes per-epoch train loss and validation
+Recall@10, NDCG@10 and HitRate@10 to `runs/` (gitignored, one folder per run).
+To view them, run `tensorboard --logdir runs` and open http://localhost:6006.
 
 Model weights are saved to `models/two_tower.pt` (gitignored). Results are in
 `results/epoch_metrics.csv` and `results/final_comparison.csv`.
