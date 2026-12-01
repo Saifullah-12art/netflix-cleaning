@@ -134,43 +134,61 @@ Flags added after the join (rows kept): `pre_release_view` 27, `runtime_missing`
 ## 7. Training
 
 Re-run with `python train_two_tower.py` (needs `pip install -r requirements.txt`).
-Output of the committed run: `results/run_output.txt`. Rerunning gives identical
-CSVs (checked twice).
+One command trains, selects the epoch, retrains, scores the holdout and writes
+`results/epoch_metrics.csv`, `results/final_comparison.csv` and
+`results/training_curves.png`. Console output of the committed run:
+`results/run_output.txt`. **Run twice: both CSVs were byte-identical** (same
+SHA-256), because seed 42 is set for torch, numpy and random, torch runs
+single-threaded with deterministic ops, and batches come from a seeded generator.
 
-### Setup
+### Settings
 
-- **Label:** every view in `train.csv` is a positive. Repeat views of the same
-  title count again. `completed` is not used, not even as a feature.
-- **Splits:** inner-train = 17 Aug to 2 Nov (4,091 views), validation = 3 to 9 Nov
-  (370 views). `holdout.csv` is only read after the final model is trained. Before
-  it is scored, an assert checks that none of its 359 event_ids is in inner-train,
-  validation or train (0 overlap).
-- **User tower:** member_id embedding (32) + profile_type and country embeddings
-  (8 each), then MLP 48 → 64 → 32.
-- **Item tower:** title_id embedding (32) + title_type, primary_genre,
-  secondary_genre (blank → "none") and maturity_rating embeddings (8 each), then
-  MLP 64 → 64 → 32.
-- **Score:** dot product of the two 32-d outputs, L2-normalised and divided by a
-  temperature of 0.1.
-- **Loss: softmax over in-batch negatives.** Each view's title is the positive,
-  and the other titles in the batch of 256 are the negatives. If the same title
-  appears twice in a batch, that copy is masked so it isn't counted as a negative.
-- Adam, lr 5e-3, weight decay 1e-5, dropout 0.1, seed 42, deterministic torch ops.
-- **profile_type and country are not stable per member:** 589 of 599 members
-  have more than one country in train, and 164 have more than one profile_type.
-  The user tower uses each member's most frequent value in the training window
+| Setting | Value |
+|---|---|
+| Cutoff | 2026-11-10. The model learns only from `train.csv` (17 Aug to 9 Nov) |
+| Inner-train / validation | before 3 Nov (4,091 views) / 3 to 9 Nov (370 views), both from `train.csv` |
+| Holdout | `holdout.csv` (10 to 16 Nov), read once at the end, only for the final score |
+| Label | every view is a positive (repeat views count again). `completed` is not used |
+| User tower | member_id embedding (32) + profile_type and country embeddings (8 each) → MLP 48 → 128 → 64 |
+| Item tower | title_id embedding (32) + title_type, primary_genre, secondary_genre (blank → "none"), maturity_rating embeddings (8 each) → MLP 64 → 128 → 64 |
+| Item features | raw title catalog, joined on title_id only (checked to match the columns in `train.csv`) |
+| Output | 64-d per tower, L2-normalised. Score = dot product |
+| Loss | softmax over in-batch negatives. Duplicate titles in a batch are masked, not counted as negatives. Logits divided by 0.1 in the loss only (see below) |
+| Optimiser | Adam, lr 1e-3, batch 256, no weight decay, no dropout |
+| Seed | 42 (torch, numpy, random) |
+| Epochs | up to 20; stop when validation Recall@10 hasn't improved for 3 epochs; keep the best epoch |
+| Final model | retrained from scratch on all of `train.csv` for the best number of epochs |
+| Baseline | popular top 10 from `train.csv`, ranked by distinct members who watched each title |
+
+- **Loss temperature (my addition, not in the brief).** With L2-normalised
+  vectors the dot product lies in [-1, 1], which is too flat for a softmax over
+  256 items to learn from. The loss divides it by 0.1. Ranking is unchanged,
+  because it uses the plain dot product.
+- **profile_type and country are not stable per member.** 589 of 599 members
+  have more than one country in train, 164 more than one profile_type. The user
+  tower uses each member's most frequent value in that phase's training data
   (ties: alphabetical). See open question 4.
 - Vocabularies and member features are fitted on that phase's training data only.
-  Members not seen in it get an "unknown" index.
+  The candidate titles are the ones seen in that phase's training data.
+- **Leakage check.** Before the holdout is scored, the script checks that none of
+  its 359 event_ids is in inner-train, validation or train, and stops with an
+  error if any is. Result: 0 overlap.
 
-### Best epoch and why it stopped
+### Best epoch and where it stopped
 
-Validation Recall@10 peaked at **epoch 9 (0.392, NDCG@10 0.177)**. Epochs 10, 11
-and 12 didn't beat it (0.372, 0.391, 0.378), so training **stopped early after
-epoch 12** (patience 3, limit 20). NDCG@10 was still rising slightly at epoch 11,
-but the stopping rule uses Recall@10 only. For context, popular top 10 built from
-inner-train scored 0.184 Recall@10 on validation. The final model was retrained
-from scratch on all of `train.csv` for 9 epochs.
+Validation Recall@10 peaked at **epoch 18 (0.422; NDCG@10 0.200, HitRate@10
+0.461)**. Epochs 19 and 20 were lower (0.407, 0.379), but that is only 2 epochs
+without improvement, so **early stopping never fired: training ran the full 20
+epochs** and stopped at the cap. With lr 1e-3 the model learns slowly, and the
+best epoch is close to the cap, so a higher cap might have found a later peak.
+For context, popular top 10 built from inner-train scored 0.184 Recall@10 on
+validation. The final model was retrained on all of `train.csv` for 18 epochs.
+
+![Training curves](results/training_curves.png)
+
+Green dotted line: best epoch (18). The orange dashed loss curve is the final
+retrain on all of `train.csv`. It has no validation metrics, because validation
+is inside its training data.
 
 ### Final result: holdout week, 10 to 16 Nov 2026
 
@@ -178,87 +196,52 @@ Both recommenders follow the same rules. Each gives 10 titles per member and
 leaves out titles that member watched in `train.csv`. They are scored only on
 holdout titles the member hadn't watched before. 281 members had holdout views
 (359 views). **215 members and 254 views were scored** (251 distinct
-member-title pairs). **Why 215 of 281:** the other 66 members' holdout views
-were all titles they had already watched in `train.csv`, so they had nothing new
-to recommend or score (281 − 215 = 66; 105 of the 359 holdout views are rewatches).
+member-title pairs). The other 66 members only rewatched titles from
+`train.csv`, so they had nothing new to score (105 of the 359 holdout views are
+rewatches).
 
-| Recommender | Recall@10 | NDCG@10 | HitRate@10 |
-|---|---|---|---|
-| Two-tower | **0.366** | **0.178** | **0.405** |
-| Popular top 10 (distinct members, train.csv) | 0.230 | 0.137 | 0.260 |
+| Recommender | Recall@10 | NDCG@10 | HitRate@10 | Members scored | Views scored |
+|---|---|---|---|---|---|
+| Two-tower | **0.358** | **0.181** | **0.381** | 215 | 254 |
+| Popular top 10 (distinct members, train.csv) | 0.230 | 0.137 | 0.260 | 215 | 254 |
 
-**The two-tower model beats popular top 10 on the holdout week (Recall@10 0.366
-vs 0.230), but with only 215 members scored the gap is noisy.** The bootstrap
-interval for the difference (below) is wide but stays above zero. The model did
-better for 77 members, worse for 46, and tied for 92.
+**The two-tower model beats popular top 10 on all three metrics on the holdout
+week (Recall@10 0.358 vs 0.230), but only 215 members are scored, so the size
+of the lead is uncertain (bootstrap below).**
 
 ### Bootstrap confidence intervals (Recall@10, holdout)
 
-Re-run with `python bootstrap_holdout.py`. It needs `models/two_tower.pt`, so run
-`train_two_tower.py` first. The script loads the final model and rebuilds both
-top-10 lists with the same scoring rules. It checks that the point estimates
-match `results/final_comparison.csv`. Then it resamples the 215 scored holdout
-members with replacement **1,000 times (seed 42)**. Each resample uses the same
-members for both recommenders, so the interval for the difference is paired. The
-intervals are the 2.5th and 97.5th percentiles. Nothing is trained or tuned.
+Re-run with `python bootstrap_holdout.py` after `train_two_tower.py` (it needs
+`models/two_tower.pt`). It rebuilds both top-10 lists with the same rules,
+checks the point estimates match `results/final_comparison.csv`, then resamples
+the 215 scored members with replacement **1,000 times (seed 42)**, using the
+same members for both recommenders (paired). Nothing is trained or tuned.
 Output: `results/bootstrap_recall_ci.csv` and `results/bootstrap_output.txt`.
 
 | Recall@10 | Point estimate | 95% CI |
 |---|---|---|
-| Two-tower | 0.366 | 0.305 to 0.430 |
+| Two-tower | 0.358 | 0.293 to 0.423 |
 | Popular top 10 | 0.230 | 0.179 to 0.286 |
-| Difference (two-tower minus popular) | +0.136 | +0.037 to +0.234 |
+| Difference (two-tower minus popular) | +0.128 | +0.028 to +0.228 |
 
-The difference interval doesn't include zero. The model beat the baseline in 996
-of the 1,000 resamples. So the model's lead holds up under resampling members.
-The size of the lead is uncertain, anywhere from about 4 to 23 points of Recall@10.
-This only covers member-sampling noise. It doesn't cover a different week, or a
-different training seed.
+The model beat the baseline in 991 of the 1,000 resamples. This only covers
+member-sampling noise, not a different week or training seed.
 
 ### Experiment tracking
 
-- **TensorBoard is the main tracker.** It needs no key or account. Every run
-  writes its per-epoch curves to `runs/` (see "Training curves" below).
-- **W&B runs offline as a backup**, because my W&B accounts are disabled.
-  Settings come from a local `.env`, copied from the committed `.env.example`. The
-  real `.env` is gitignored and never committed. If `WANDB_API_KEY` is empty,
-  `train_two_tower.py` forces `WANDB_MODE=offline`, so a run never asks for a key.
-- **To switch W&B online later:** put the key in `.env` (`WANDB_API_KEY=...`) and
-  set `WANDB_MODE=online`. Then upload the earlier offline runs with
-  `wandb sync wandb/offline-run-*`. Values already set in the shell take priority
-  over `.env`.
+- **TensorBoard is the main tracker.** No key or account needed. Each run writes
+  the config, per-epoch train loss and validation Recall@10, NDCG@10 and
+  HitRate@10 to `runs/two_tower_<run id>/`. The committed run is
+  `runs/two_tower_016ub1cn/`. View it with `tensorboard --logdir runs`.
+  `python export_training_curves.py` exports the scalars to
+  `results/training_curves.csv`.
+- **W&B also logs the same config and metrics**, plus holdout metrics, offline.
+  Settings come from a local `.env` (copy `.env.example`; the real `.env` is
+  gitignored). If `WANDB_API_KEY` is empty, the script forces
+  `WANDB_MODE=offline`, so it never asks for a key. To go online later: put the
+  key in `.env`, set `WANDB_MODE=online`, and upload earlier runs with
+  `wandb sync wandb/offline-run-*`.
+- The config logged to both holds every setting above: cutoff, validation start,
+  tower dims, epoch cap, patience, lr, batch size, seed, loss and temperature.
 
-### Weights & Biases
-
-W&B accounts are disabled, so the run was logged **offline**
-(`wandb.init(project="zero-netflix-two-tower", mode="offline")`). The config holds
-every setting. Logged: per-epoch train loss, validation Recall@10, NDCG@10 and HitRate@10,
-retrain loss, and final holdout metrics for the model and the baseline. The run
-is in `wandb/` (gitignored). Upload it later with:
-
-```
-wandb sync wandb/offline-run-*
-```
-
-### Training curves (TensorBoard)
-
-W&B accounts were disabled, so the offline W&B run above can't be viewed online
-until it is synced. TensorBoard was used instead, so the curves can be seen without
-a W&B account. `train_two_tower.py` writes per-epoch train loss and validation
-Recall@10, NDCG@10 and HitRate@10 to `runs/`, one folder per run. The event files
-of the committed run are in the repo (`runs/two_tower_hvuunmez/`, 4 KB).
-`python export_training_curves.py` exports every scalar in them to
-`results/training_curves.csv` and plots `results/training_curves.png`.
-
-![Training curves](results/training_curves.png)
-
-Green dotted line: best epoch (9, validation Recall@10 0.392). Red dashed line:
-early stop after epoch 12. The orange dashed loss curve is the final retrain on all
-of `train.csv` for 9 epochs. That retrain has no validation metrics, because
-validation is inside its training data.
-
-To open TensorBoard locally: `pip install tensorboard`, then run
-`tensorboard --logdir runs` from the repo root.
-
-Model weights are saved to `models/two_tower.pt` (gitignored). Results are in
-`results/epoch_metrics.csv` and `results/final_comparison.csv`.
+Model weights are saved to `models/two_tower.pt` (gitignored).
