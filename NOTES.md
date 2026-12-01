@@ -186,9 +186,32 @@ member-title pairs). The other 66 members only rewatched titles.
 | Popular top 10 (distinct members, train.csv) | 0.230 | 0.137 | 0.260 |
 
 **The two-tower model beats popular top 10 on the holdout week (Recall@10 0.366
-vs 0.230), but with only 215 members scored the gap is noisy.** A paired
-bootstrap over members gives +0.136 Recall@10, 95% CI 0.042 to 0.230. The model
-did better for 77 members, worse for 46, and tied for 92.
+vs 0.230), but with only 215 members scored the gap is noisy.** The bootstrap
+interval for the difference (below) is wide but stays above zero. The model did
+better for 77 members, worse for 46, and tied for 92.
+
+### Bootstrap confidence intervals (Recall@10, holdout)
+
+Re-run with `python bootstrap_holdout.py`. It needs `models/two_tower.pt`, so run
+`train_two_tower.py` first. The script loads the final model and rebuilds both
+top-10 lists with the same scoring rules. It checks that the point estimates
+match `results/final_comparison.csv`. Then it resamples the 215 scored holdout
+members with replacement **1,000 times (seed 42)**. Each resample uses the same
+members for both recommenders, so the interval for the difference is paired. The
+intervals are the 2.5th and 97.5th percentiles. Nothing is trained or tuned.
+Output: `results/bootstrap_recall_ci.csv` and `results/bootstrap_output.txt`.
+
+| Recall@10 | Point estimate | 95% CI |
+|---|---|---|
+| Two-tower | 0.366 | 0.305 to 0.430 |
+| Popular top 10 | 0.230 | 0.179 to 0.286 |
+| Difference (two-tower minus popular) | +0.136 | +0.037 to +0.234 |
+
+The difference interval doesn't include zero. The model beat the baseline in 996
+of the 1,000 resamples. So the model's lead holds up under resampling members.
+The size of the lead is uncertain, anywhere from about 4 to 23 points of Recall@10.
+This only covers member-sampling noise. It doesn't cover a different week, or a
+different training seed.
 
 ### Weights & Biases
 
