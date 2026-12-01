@@ -227,6 +227,34 @@ What it changed: only the epoch cap (20 → 60). Early stopping triggered after
 epoch 21 with best epoch still 18, so the retrain, holdout scores and bootstrap
 intervals stayed the same.
 
+**3. Follow-up: saved model and vectors**
+
+```
+The stage needs the saved model and vectors in the repo. Right now the weights
+are gitignored. Please:
+1. Save the final model (the one retrained on all of train.csv for 18 epochs)
+   to models/two_tower.pt (state_dict plus a config dict: 64 dims,
+   temperature 0.1, seed 42, best epoch 18, cutoff 2026-11-10, and the
+   member_id/title_id index mappings).
+2. Export the vectors from that model:
+   - models/member_vectors.csv: member_id + 64 columns (v0..v63)
+   - models/title_vectors.csv: title_id + title_name + 64 columns
+   Both L2-normalised, exactly what the recommender uses for the dot product.
+3. Remove the model files from .gitignore and mark *.pt as binary in
+   .gitattributes. Keep .env ignored.
+4. Add load_model.py: loads models/two_tower.pt, recomputes the holdout
+   Recall@10 and checks it matches results/final_comparison.csv (0.358).
+   Also check that the dot product of the exported vectors gives the same
+   top 10 for 5 sample members.
+5. Add a "Saved model" part to NOTES.md: file names, sizes, what each holds,
+   and how to load them.
+Commit, push, and show me git log --oneline -1 and the file sizes.
+```
+
+What it changed: the original training prompt didn't ask for the saved model
+(the weights were gitignored), so this follow-up added `models/two_tower.pt`,
+`models/member_vectors.csv`, `models/title_vectors.csv` and `load_model.py`.
+
 Re-run with `python train_two_tower.py` (needs `pip install -r requirements.txt`).
 One command trains, selects the epoch, retrains, scores the holdout and writes
 `results/epoch_metrics.csv`, `results/final_comparison.csv` and
