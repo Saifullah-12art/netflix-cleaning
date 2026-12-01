@@ -65,7 +65,7 @@ CONFIG = {
     "optimizer": "Adam",
     "batch_size": 256,
     "lr": 1e-3,
-    "max_epochs": 20,
+    "max_epochs": 60,  # raised from 20: first run peaked at epoch 18 of 20 (cap, not early stop)
     "patience": 3,
     "early_stop_metric": "val_recall@10",
     "positives": "every view row (repeat views of a title count again)",

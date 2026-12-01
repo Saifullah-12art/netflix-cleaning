@@ -23,7 +23,7 @@ from tensorboard.backend.event_processing.event_accumulator import EventAccumula
 ROOT = Path(__file__).resolve().parent
 RUNS_DIR = ROOT / "runs"
 RESULTS_DIR = ROOT / "results"
-MAX_EPOCHS = 20  # same limit as train_two_tower.py
+MAX_EPOCHS = 60  # same limit as train_two_tower.py CONFIG["max_epochs"]
 
 
 def load_scalars() -> pd.DataFrame:
