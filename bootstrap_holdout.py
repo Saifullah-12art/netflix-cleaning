@@ -40,7 +40,7 @@ def main():
     assert not set(train["event_id"]) & set(holdout["event_id"])
 
     torch.manual_seed(cfg["seed"])
-    fs = T.FeatureSpace(train, train)
+    fs = T.FeatureSpace(train, T.read_catalog(T.CATALOG_CSV))
     model = T.TwoTower(fs, cfg)
     model.load_state_dict(torch.load(weights))
 

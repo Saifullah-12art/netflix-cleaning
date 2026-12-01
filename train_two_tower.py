@@ -32,6 +32,8 @@ import wandb
 from dotenv import load_dotenv
 from torch.utils.tensorboard import SummaryWriter
 
+from export_training_curves import plot as plot_curves
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -43,25 +45,26 @@ def configure_wandb_env() -> str:
         os.environ["WANDB_MODE"] = "offline"
     return os.environ.setdefault("WANDB_MODE", "offline")
 TRAIN_CSV = ROOT / "data" / "clean" / "train.csv"
+CATALOG_CSV = ROOT / "data" / "raw" / "Netflix title catalog, November 2026.csv"
 HOLDOUT_CSV = ROOT / "data" / "clean" / "holdout.csv"
 RESULTS_DIR = ROOT / "results"
 MODELS_DIR = ROOT / "models"
 
 CONFIG = {
     "seed": 42,
-    "val_start": "2026-11-03",  # inner-train < this date <= validation
-    "holdout_start": "2026-11-10",
+    "cutoff": "2026-11-10",  # model learns only from events before this (train.csv)
+    "val_start": "2026-11-03",  # inner-train < this date <= validation (3-9 Nov)
     "k": 10,
-    "embedding_dim": 32,  # final size of both towers
+    "embedding_dim": 64,  # output size of both towers (L2-normalised)
     "id_embedding_dim": 32,  # member_id / title_id embeddings
     "feature_embedding_dim": 8,  # each categorical side feature
-    "hidden_dim": 64,
-    "temperature": 0.1,  # scores = dot(u, i) / temperature, u and i L2-normalised
-    "loss": "in-batch sampled softmax (cross-entropy over in-batch negatives)",
+    "hidden_dim": 128,
+    "score": "dot product of the two L2-normalised 64-d tower outputs",
+    "loss_temperature": 0.1,  # loss logits = dot / 0.1; ranking uses the plain dot product
+    "loss": "softmax over in-batch negatives (cross-entropy)",
+    "optimizer": "Adam",
     "batch_size": 256,
-    "lr": 5e-3,
-    "weight_decay": 1e-5,
-    "dropout": 0.1,
+    "lr": 1e-3,
     "max_epochs": 20,
     "patience": 3,
     "early_stop_metric": "val_recall@10",
@@ -71,6 +74,7 @@ CONFIG = {
     "member_feature_rule": "most frequent value in the training window (ties: alphabetical)",
     "completed_used": False,
     "baseline": "popular top 10 by distinct members in train.csv",
+    "item_features_source": "raw title catalog, joined on title_id only",
 }
 
 USER_CAT = ["profile_type", "country"]
@@ -90,6 +94,17 @@ def read_events(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, dtype=str, keep_default_na=False)
     df["secondary_genre"] = df["secondary_genre"].replace("", "none")
     return df
+
+
+def read_catalog(path: Path) -> pd.DataFrame:
+    """Title features from the raw catalog. Keyed on title_id only (two pairs of
+    titles share a title_name, so the name is never used for joining)."""
+    cat = pd.read_csv(path, dtype=str, keep_default_na=False)
+    cat = cat.apply(lambda c: c.str.strip())
+    if cat["title_id"].duplicated().any():
+        raise SystemExit("catalog title_id has duplicates")
+    cat["secondary_genre"] = cat["secondary_genre"].replace("", "none")
+    return cat[["title_id"] + ITEM_CAT].sort_values("title_id").reset_index(drop=True)
 
 
 def mode_per_member(df: pd.DataFrame, col: str) -> pd.Series:
@@ -151,12 +166,12 @@ class FeatureSpace:
 
 # --------------------------------------------------------------------------- model
 class Tower(nn.Module):
-    def __init__(self, cardinalities, id_dim, feat_dim, hidden, out_dim, dropout):
+    def __init__(self, cardinalities, id_dim, feat_dim, hidden, out_dim):
         super().__init__()
         dims = [id_dim] + [feat_dim] * (len(cardinalities) - 1)
         self.embs = nn.ModuleList(nn.Embedding(n, d) for n, d in zip(cardinalities, dims))
         self.mlp = nn.Sequential(
-            nn.Linear(sum(dims), hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, out_dim)
+            nn.Linear(sum(dims), hidden), nn.ReLU(), nn.Linear(hidden, out_dim)
         )
 
     def forward(self, x):  # x: [B, n_fields] long
@@ -168,10 +183,10 @@ class TwoTower(nn.Module):
     def __init__(self, fs: FeatureSpace, cfg: dict):
         super().__init__()
         args = (cfg["id_embedding_dim"], cfg["feature_embedding_dim"], cfg["hidden_dim"],
-                cfg["embedding_dim"], cfg["dropout"])
+                cfg["embedding_dim"])
         self.user_tower = Tower([len(fs.member_vocab)] + [len(fs.user_vocabs[c]) for c in USER_CAT], *args)
         self.item_tower = Tower([len(fs.title_vocab)] + [len(fs.item_vocabs[c]) for c in ITEM_CAT], *args)
-        self.temperature = cfg["temperature"]
+        self.temperature = cfg["loss_temperature"]
         self.register_buffer("item_feats", fs.item_feats)
 
     def user_emb(self, u):
@@ -269,12 +284,12 @@ def popular_recs(ranking: list, members, seen: dict, k: int) -> dict:
 
 
 # --------------------------------------------------------------------------- phases
-def fit(train_df, cfg, epochs, val=None, log_prefix="", run=None, tb=None):
+def fit(train_df, catalog, cfg, epochs, val=None, log_prefix="", run=None, tb=None):
     """Train a fresh model. If `val` is given, score it every epoch and early-stop."""
     set_seed(cfg["seed"])
-    fs = FeatureSpace(train_df, train_df)
+    fs = FeatureSpace(train_df, catalog)
     model = TwoTower(fs, cfg)
-    model._opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
+    model._opt = torch.optim.Adam(model.parameters(), lr=cfg["lr"])
     users = fs.user_tensor(train_df["member_id"].tolist())
     items = fs.item_index(train_df["title_id"].tolist())
     gen = torch.Generator().manual_seed(cfg["seed"])
@@ -319,8 +334,14 @@ def main():
 
     # ---- train.csv only -------------------------------------------------------
     train = read_events(TRAIN_CSV)
+    catalog = read_catalog(CATALOG_CSV)
     assert (train["split"] == "train").all()
-    assert train["event_datetime"].max() < cfg["holdout_start"]
+    assert train["event_datetime"].max() < cfg["cutoff"]
+    # every training title must be in the catalog, and the catalog features must
+    # agree with the columns already joined (on title_id) by the cleaning stage
+    joined = train.drop_duplicates("title_id").set_index("title_id")[ITEM_CAT].sort_index()
+    assert set(joined.index) <= set(catalog["title_id"])
+    assert joined.equals(catalog.set_index("title_id").loc[joined.index, ITEM_CAT])
     inner = train[train["event_datetime"] < cfg["val_start"]].copy()
     val = train[train["event_datetime"] >= cfg["val_start"]].copy()
     assert len(inner) + len(val) == len(train)
@@ -338,7 +359,7 @@ def main():
     # ---- phase 1: inner-train + validation, early stopping ---------------------
     val_relevant, val_seen, val_stats = build_eval_set(inner, val)
     print(f"validation: {val_stats}")
-    _, _, epoch_rows, best = fit(inner, cfg, cfg["max_epochs"], val=(val_relevant, val_seen),
+    _, _, epoch_rows, best = fit(inner, catalog, cfg, cfg["max_epochs"], val=(val_relevant, val_seen),
                                  log_prefix="select", run=run, tb=tb)
     stopped_early = len(epoch_rows) < cfg["max_epochs"]
     print(f"best epoch {best['epoch']}  val R@10 {best['recall@10']:.4f}  NDCG@10 {best['ndcg@10']:.4f}")
@@ -348,7 +369,7 @@ def main():
     print(f"popular top 10 on validation (built from inner-train): {pop_val}")
 
     # ---- phase 2: retrain on ALL of train.csv for best_epoch epochs ------------
-    final_model, final_fs, retrain_rows, _ = fit(train, cfg, best["epoch"], val=None,
+    final_model, final_fs, retrain_rows, _ = fit(train, catalog, cfg, best["epoch"], val=None,
                                                  log_prefix="retrain", run=run, tb=tb)
     torch.save(final_model.state_dict(), MODELS_DIR / "two_tower.pt")
 
@@ -356,8 +377,11 @@ def main():
     holdout = read_events(HOLDOUT_CSV)
     used_ids = set(inner["event_id"]) | set(val["event_id"]) | set(train["event_id"])
     overlap = used_ids & set(holdout["event_id"])
-    assert not overlap, f"holdout event_ids leaked into training/validation: {sorted(overlap)[:5]}"
-    assert holdout["event_datetime"].min() >= cfg["holdout_start"]
+    if overlap:  # explicit check (not `assert`, which `python -O` would skip)
+        raise SystemExit(f"STOP: {len(overlap)} holdout event_ids are in training/validation data, "
+                         f"e.g. {sorted(overlap)[:5]}")
+    if holdout["event_datetime"].min() < cfg["cutoff"]:
+        raise SystemExit("STOP: holdout has events before the cutoff")
     print(f"leakage check PASS: 0 of {len(holdout)} holdout event_ids in train/validation data")
 
     ho_relevant, ho_seen, ho_stats = build_eval_set(train, holdout)
@@ -374,6 +398,10 @@ def main():
     ])
     final["best_epoch"] = final["best_epoch"].astype("Int64")
     final.to_csv(RESULTS_DIR / "final_comparison.csv", index=False, float_format="%.6f")
+
+    # training curves PNG, drawn from the same per-epoch rows that go to TensorBoard
+    curves = pd.DataFrame(epoch_rows + retrain_rows).assign(run=f"two_tower_{run.id}")
+    plot_curves(curves, f"two_tower_{run.id}", RESULTS_DIR / "training_curves.png")
 
     for name, m in (("two_tower", model_m), ("popular_top10", pop_m)):
         for key, v in m.items():
