@@ -133,6 +133,100 @@ Flags added after the join (rows kept): `pre_release_view` 27, `runtime_missing`
 
 ## 7. Training
 
+### Training prompts
+
+Quoted word for word from the session.
+
+**1. Training prompt**
+
+```
+Train the taste model: a two-tower recommender in PyTorch.
+
+INPUTS
+- data/clean/train.csv (17 Aug to 9 Nov 2026) and data/clean/holdout.csv
+  (10 to 16 Nov 2026), from the cleaning stage.
+- Title features: data/raw/Netflix title catalog, November 2026.csv. Join on
+  title_id only (two pairs of titles share a name).
+
+CUTOFF AND SPLITS (no leakage)
+- Cutoff 2026-11-10: the model learns only from train.csv.
+- Validation = 3 to 9 Nov, taken from train.csv; inner-train = before 3 Nov.
+- holdout.csv is read once, at the end, for the final score. Never use it for
+  training, early stopping or tuning. Assert that no holdout event_id appears
+  in training or validation data, and stop if it does.
+
+LABEL
+- A positive is any view (member watched title). Don't use `completed` as the
+  label; NOTES.md explains why it's unreliable.
+
+MODEL
+- User tower: member_id embedding + profile_type + country.
+- Item tower: title_id embedding + title_type, primary_genre, secondary_genre,
+  maturity_rating (blank secondary_genre becomes its own "none" value).
+- Both towers output 64-dimension vectors, L2-normalised. Score = dot product.
+- Loss: softmax over in-batch negatives. Adam, lr 1e-3, batch 256. Seed 42
+  for torch, numpy and random.
+
+EPOCHS
+- Up to 20. After each epoch, log validation Recall@10, NDCG@10 and HitRate@10.
+  Stop when validation Recall@10 hasn't improved for 3 epochs in a row. Keep
+  the best epoch.
+- Retrain on all of train.csv for that best number of epochs, then score on
+  the holdout.
+
+BASELINE
+- Popular top 10 from train.csv only, ranked by number of distinct members who
+  watched each title.
+
+SCORING (same rules for both)
+- For each holdout member, recommend 10 titles, leaving out titles they already
+  watched in train.csv. Score against the holdout titles they hadn't watched
+  before. Report Recall@10, NDCG@10, HitRate@10, members scored and views scored.
+
+TRACKING
+- TensorBoard is the main tracker (runs/): per-epoch loss and the three
+  validation metrics.
+- W&B also logs: load .env with python-dotenv; if WANDB_API_KEY is empty, run
+  wandb in offline mode. Never ask for a key or commit .env.
+- Log all choices above (cutoff, dims, epochs cap, patience, lr, batch, seed)
+  as config in both.
+
+OUTPUTS
+- train_two_tower.py, runnable with one command.
+- results/epoch_metrics.csv, results/final_comparison.csv,
+  results/training_curves.png.
+- Update the Training section of NOTES.md: the settings above, best epoch and
+  where it stopped, the model vs baseline table, and one honest line on
+  whether the model wins.
+- Run it twice and confirm the CSVs are identical. Commit in clear steps,
+  push to origin main, and show me git log --oneline -1.
+```
+
+What it changed: the existing script was brought to this spec (64-d towers,
+Adam lr 1e-3 with no weight decay or dropout, catalog features joined on
+title_id, explicit leakage stop). Best epoch 18, but the 20-epoch cap ended
+training, not early stopping.
+
+**2. Follow-up: epoch cap raised to 60**
+
+```
+The best epoch was 18 of 20, so the cap stopped training, not early stopping.
+Raise the epoch cap to 60 and keep everything else the same (patience 3 on
+validation Recall@10, lr 1e-3, 64 dims, temperature 0.1, seed 42). Decide only
+on validation (3-9 Nov). Don't look at the holdout to choose.
+Then retrain on all of train.csv for the best epoch count, score the holdout
+once, and re-run bootstrap_holdout.py.
+In NOTES.md, say the first run hit the 20-epoch cap at best epoch 18, so the
+cap was raised to 60, and give the epoch where early stopping triggered. Also
+note that weight decay and dropout were removed, so early stopping is the
+only guard against overfitting.
+Run it twice to confirm identical CSVs, commit, push, show git log --oneline -1.
+```
+
+What it changed: only the epoch cap (20 → 60). Early stopping triggered after
+epoch 21 with best epoch still 18, so the retrain, holdout scores and bootstrap
+intervals stayed the same.
+
 Re-run with `python train_two_tower.py` (needs `pip install -r requirements.txt`).
 One command trains, selects the epoch, retrains, scores the holdout and writes
 `results/epoch_metrics.csv`, `results/final_comparison.csv` and
