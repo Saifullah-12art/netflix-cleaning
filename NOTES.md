@@ -394,6 +394,22 @@ member-sampling noise, not a different week or training seed.
 - The config logged to both holds every setting above: cutoff, validation start,
   tower dims, epoch cap (60), patience, lr, batch size, seed, loss and temperature.
 
+#### W&B status
+
+- **Accounts are disabled on W&B's side.** W&B is now CoreWeave Forge. Logging
+  in shows "Your account has been disabled". Signing up shows "We couldn't
+  complete your signup. Please contact Forge Support". Both happen in an
+  incognito window with extensions off too.
+- **A support ticket is open with Forge.** A HAR file of the failed sign-up was
+  sent to them.
+- **Until then:** the `.env` key slot is ready (`.env` is gitignored;
+  `.env.example` has `WANDB_API_KEY=` and `WANDB_MODE=offline`). Every run is
+  logged offline in `wandb/`. TensorBoard (`runs/`) plus `results/` are the
+  record of the run.
+- **Once access is restored:** put the key in `.env`, set `WANDB_MODE=online`,
+  run `wandb sync wandb/offline-run-*` (no retraining needed), and add the
+  dashboard link here.
+
 ### Saved model
 
 The final model (retrained on all of `train.csv` for 18 epochs) and its vectors
