@@ -379,6 +379,18 @@ member-sampling noise, not a different week or training seed.
 
 ### Experiment tracking
 
+Online dashboard: https://huggingface.co/NazariAI/netflix-two-tower
+
+- **Hugging Face is the online record while W&B is blocked** (see W&B status
+  below). The public model repo `NazariAI/netflix-two-tower` holds the
+  TensorBoard event files from `runs/` (curves under the repo's **Metrics** tab:
+  https://huggingface.co/NazariAI/netflix-two-tower/tensorboard),
+  `models/two_tower.pt`, both vector CSVs, `results/` and a model card with the
+  holdout table, settings and a link back to this GitHub repo. Re-publish with
+  `python publish_to_hub.py` (reads `HF_TOKEN` from `.env`; the repo is under the
+  token's HF account, NazariAI). It mirrors the local `runs/`, `models/` and
+  `results/` and retrains nothing. W&B offline runs are still kept in `wandb/`
+  for `wandb sync` later.
 - **TensorBoard is the main tracker.** No key or account needed. Each run writes
   the config, per-epoch train loss and validation Recall@10, NDCG@10 and
   HitRate@10 to `runs/two_tower_<run id>/`. The committed run is
@@ -405,7 +417,7 @@ member-sampling noise, not a different week or training seed.
 - **Until then:** the `.env` key slot is ready (`.env` is gitignored;
   `.env.example` has `WANDB_API_KEY=` and `WANDB_MODE=offline`). Every run is
   logged offline in `wandb/`. TensorBoard (`runs/`) plus `results/` are the
-  record of the run.
+  record of the run, published online to Hugging Face (above).
 - **Once access is restored:** put the key in `.env`, set `WANDB_MODE=online`,
   run `wandb sync wandb/offline-run-*` (no retraining needed), and add the
   dashboard link here.
